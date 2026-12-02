@@ -1,0 +1,77 @@
+import numpy as np
+
+from lidar_imu_check import estimate_lag, fit_rate_scale_bias, stationary_check, verdict, wrap, yaw_offset, yaw_rate
+from lidar_imu_check.cli import run
+
+
+def _truth(T=30.0, hz=100.0, seed=0):
+    t = np.arange(0, T, 1 / hz)
+    w = 0.8 * np.sin(2 * np.pi * 0.2 * t) + 0.4 * np.sin(2 * np.pi * 0.57 * t + 1.0)
+    w = w * np.clip((t - 3.0) / 1.0, 0.0, 1.0)                  # robot still for the first 3 s
+    return t, w
+
+
+def _yaw(t, w):
+    dt = t[1] - t[0]
+    return np.cumsum(w) * dt - 0.5 * w * dt                      # trapezoid: yaw consistent with w at the same stamps
+
+
+def test_lag_recovered():
+    t, w = _truth()
+    for lag in (0.03, -0.045, 0.0):
+        a = np.interp(t - lag, t, w)                      # A(t) = B(t - lag)
+        est = estimate_lag(t, a, t, w, max_lag=0.2)
+        assert abs(est['lag_s'] - lag) < 0.003 and est['corr'] > 0.99
+
+
+def test_scale_and_bias_recovered():
+    t, w = _truth()
+    f = fit_rate_scale_bias(1.04 * w + 0.01, w)
+    assert abs(f['scale'] - 1.04) < 1e-6 and abs(f['bias'] - 0.01) < 1e-6 and f['r2'] > 0.999999
+
+
+def test_yaw_offset_constant_and_not_constant():
+    y = np.cumsum(np.full(500, 0.01))
+    c = yaw_offset(y - np.pi / 2, y)
+    assert abs(wrap(c['offset_rad'] + np.pi / 2)) < 1e-9 and c['std_rad'] < 1e-6
+    d = yaw_offset(y + np.linspace(0, 3.0, 500), y)           # offset drifts by 3 rad
+    assert d['std_rad'] > 0.5
+
+
+def test_yaw_rate_unwraps():
+    t = np.arange(0, 10, 0.01)
+    yaw = wrap(0.7 * t)                                       # crosses +-pi several times
+    assert np.allclose(yaw_rate(t, yaw)[5:-5], 0.7, atol=1e-6)
+
+
+def test_stationary_gravity_and_bias():
+    rng = np.random.default_rng(0)
+    t = np.arange(0, 5, 0.01)
+    acc = np.tile([0.0, 0.0, 9.81], (len(t), 1)) + rng.normal(0, 0.02, (len(t), 3))
+    gyro = np.tile([0.0, 0.0, 0.015], (len(t), 1)) + rng.normal(0, 0.002, (len(t), 3))
+    s = stationary_check(t, acc, gyro, 2.0)
+    assert abs(s['acc_norm'] - 9.81) < 0.02 and abs(s['gyro_bias'][2] - 0.015) < 0.001
+
+
+def test_end_to_end_run_flags_known_faults():
+    t, w = _truth(T=40.0)
+    yaw_ref = _yaw(t, w)
+    ref = np.stack([t, yaw_ref], 1)
+    imu_w = np.interp(t - 0.05, t, w) * 1.0 + 0.03                         # 50 ms lag, 0.03 rad/s bias
+    imu_yaw = np.interp(t - 0.05, t, yaw_ref) + np.pi / 2
+    acc = np.tile([0.0, 0.0, 9.0], (len(t), 1))                            # wrong gravity
+    imu = np.column_stack([t, imu_yaw, np.zeros(len(t)), np.zeros(len(t)), imu_w, acc])
+    res, lines = run(imu, ref)
+    assert abs(res['lag']['lag_s'] - 0.05) < 0.006
+    assert abs(res['fit']['bias'] - 0.03) < 0.003
+    assert abs(wrap(res['offset']['offset_rad'] - np.pi / 2)) < 0.02
+    codes = [l for l, _ in lines]
+    assert codes.count('WARN') >= 3          # lag, gravity, gyro bias
+
+
+def test_clean_inputs_pass():
+    t, w = _truth(T=40.0)
+    yaw_ref = _yaw(t, w)
+    imu = np.column_stack([t, yaw_ref, np.zeros(len(t)), np.zeros(len(t)), w, np.zeros(len(t)), np.zeros(len(t)), np.full(len(t), 9.81)])
+    res, lines = run(imu, np.stack([t, yaw_ref], 1))
+    assert all(l == 'PASS' for l, _ in lines), lines
