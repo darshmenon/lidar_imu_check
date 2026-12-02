@@ -15,6 +15,11 @@ Prints PASS or WARN per check and exits 0 only if all pass:
 
 Thresholds are arguments (`--max-lag`, `--scale-tol`, `--offset-std`, `--gravity-tol`, `--bias-tol`): declare them before the run.
 
+## Tested with rosnav
+Not yet tested on a real IMU: the [rosnav](https://github.com/darshmenon/rosnav) project has no local bag with `/imu`, so the checks are verified on synthetic signals only (known lag, scale, bias and offset recovered within tolerance).
+
+As a smoke test only, the tool was pointed at a rosnav Gazebo run's `/odom` angular twist against `/ground_truth` instead of an IMU: lag 16 ms, yaw-rate scale 1.03, offset +0.9 degrees (spread 0.3 degrees). That is odometry against ground truth, not an IMU result, and the gravity check passed only because the value was supplied by hand.
+
 ## Limits
 - The robot must turn during the log; with little yaw motion the lag is reported as unreliable.
 - Yaw only (planar robots). No roll/pitch or accelerometer bias check beyond gravity.
