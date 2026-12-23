@@ -75,3 +75,34 @@ def test_clean_inputs_pass():
     imu = np.column_stack([t, yaw_ref, np.zeros(len(t)), np.zeros(len(t)), w, np.zeros(len(t)), np.zeros(len(t)), np.full(len(t), 9.81)])
     res, lines = run(imu, np.stack([t, yaw_ref], 1))
     assert all(l == 'PASS' for l, _ in lines), lines
+
+
+def test_yaw_rate_repeated_stamps_no_warning():
+    import warnings
+    import numpy as np
+    from lidar_imu_check.core import yaw_rate
+    t = np.repeat(np.arange(0, 5, 0.1), 2)
+    yaw = 0.5 * t
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        w = yaw_rate(t, yaw)
+    assert len(w) == len(t) and np.allclose(w, 0.5)
+
+
+def test_gyro_bias_drift_and_mounting_tilt_warn():
+    t, w = _truth(T=40.0)
+    yaw_ref = _yaw(t, w)
+    drift = 0.04 * t / t[-1]                                         # bias ramps from 0 to 0.04 rad/s
+    acc = np.tile([np.sin(np.radians(12)) * 9.81, 0.0, np.cos(np.radians(12)) * 9.81], (len(t), 1))
+    imu = np.column_stack([t, yaw_ref, np.zeros(len(t)), np.zeros(len(t)), w + drift, acc])
+    res, lines = run(imu, np.stack([t, yaw_ref], 1))
+    msgs = " ".join(m for l, m in lines if l == 'WARN')
+    assert res['drift']['drift'] > 0.02 and 'bias drift' in msgs and 'gravity tilt' in msgs
+
+
+def test_unreliable_lag_says_what_motion_is_needed():
+    t = np.arange(0, 30, 0.01)
+    w = np.zeros_like(t)
+    imu = np.column_stack([t, np.zeros(len(t)), np.zeros(len(t)), np.zeros(len(t)), w + 0.001 * np.sin(t), np.zeros(len(t)), np.zeros(len(t)), np.full(len(t), 9.81)])
+    _, lines = run(imu, np.stack([t, np.zeros(len(t))], 1))
+    assert any('turn at 0.2 rad/s' in m for _, m in lines)

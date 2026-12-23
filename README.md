@@ -13,6 +13,13 @@ Prints PASS or WARN per check and exits 0 only if all pass:
 - **Yaw offset:** circular mean and spread of `yaw_imu - yaw_ref`. A large spread means the offset is not constant.
 - **At rest:** over the first `--still` seconds, `|acc|` against 9.81 m/s2 and the gyro bias. If the gyro is moving in that window the checks are skipped with a warning.
 
+- **Gyro bias drift:** bias estimated in four slices of the log; a spread above 0.01 rad/s warns.
+- **Gravity tilt at rest:** angle between the mean rest acceleration and the IMU z axis; above 5 degrees warns (mounting tilt or roll/pitch offset).
+
+If the robot barely turned, the lag line says so and states the motion needed (about 0.2 rad/s or more for several seconds); any WARN makes the exit code 1.
+
+This is a quick pre-run sanity check, not a calibration: for a full LiDAR-IMU time offset and extrinsics use a calibration tool such as LI-Init or LI-Calib; Kalibr covers camera-IMU only.
+
 Thresholds are arguments (`--max-lag`, `--scale-tol`, `--offset-std`, `--gravity-tol`, `--bias-tol`): declare them before the run.
 
 ## Tested with rosnav
@@ -27,3 +34,12 @@ As a smoke test only, the tool was pointed at a rosnav Gazebo run's `/odom` angu
 - Tested on synthetic signals with a known lag, scale, bias and offset. No real `/imu` bag was available: the only real-data run used a simulated robot's `/odom` angular twist against `/ground_truth` (16 ms, scale 1.03), which is not an IMU.
 
 Apache-2.0.
+
+## Works well with
+
+| Repo | How |
+|---|---|
+| [lio-vio-fusion-tools](https://github.com/darshmenon/lio-vio-fusion-tools) | fusion helpers after inputs pass |
+| [slam_doctor](https://github.com/darshmenon/slam_doctor) | live check |
+
+More robotics tools and stacks: [github.com/darshmenon](https://github.com/darshmenon?tab=repositories). If this helps you, a star on the repos you use is appreciated.

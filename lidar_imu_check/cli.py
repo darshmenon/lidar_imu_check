@@ -6,7 +6,7 @@ import sys
 
 import numpy as np
 
-from .core import estimate_lag, fit_rate_scale_bias, resample, stationary_check, verdict, wrap, yaw_offset, yaw_rate
+from .core import bias_drift, estimate_lag, fit_rate_scale_bias, resample, stationary_check, verdict, wrap, yaw_offset, yaw_rate
 
 
 def _yaw(q):
@@ -37,13 +37,15 @@ def read_bag(path, imu_topic, ref_topic):
 def run(imu, ref, has_orientation=True, still_s=2.0, **thr):
     """imu: (N,8) t,yaw,wx,wy,wz,ax,ay,az ; ref: (M,2) t,yaw. Returns (results dict, verdict lines)."""
     lag = estimate_lag(imu[:, 0], imu[:, 4], ref[:, 0], yaw_rate(ref[:, 0], ref[:, 1]))
+    lag['ref_rms'] = float(np.sqrt(np.mean(yaw_rate(ref[:, 0], ref[:, 1]) ** 2)))
     lag_s = 0.0 if not np.isfinite(lag['lag_s']) else lag['lag_s']
     grid = imu[:, 0]
     w_ref = resample(ref[:, 0], yaw_rate(ref[:, 0], ref[:, 1]), grid - lag_s)    # B(t - lag) aligned to A(t)
     fit = fit_rate_scale_bias(imu[:, 4], w_ref)
     off = yaw_offset(imu[:, 1], np.interp(grid - lag_s, ref[:, 0], np.unwrap(ref[:, 1]))) if has_orientation else None
     stat = stationary_check(imu[:, 0], imu[:, 5:8], imu[:, 2:5], still_s)
-    return dict(lag=lag, fit=fit, offset=off, still=stat), verdict(lag, fit, off, stat, **thr)
+    drift = bias_drift(grid, imu[:, 4], w_ref)
+    return dict(lag=lag, fit=fit, offset=off, still=stat, drift=drift), verdict(lag, fit, off, stat, drift=drift, **thr)
 
 
 def main(argv=None):
