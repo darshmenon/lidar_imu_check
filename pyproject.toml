@@ -6,7 +6,7 @@ build-backend = "setuptools.build_meta"
 name = "lidar_imu_check"
 version = "0.1.0"
 description = "Quick IMU checks before lidar-inertial SLAM: time lag, yaw-rate scale/bias, yaw offset (constant or not), gravity and gyro bias at rest"
-readme = "README.md"
+dynamic = ["readme"]
 license = { text = "Apache-2.0" }
 requires-python = ">=3.8"
 dependencies = ["numpy"]
