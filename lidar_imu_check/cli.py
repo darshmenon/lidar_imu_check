@@ -13,13 +13,29 @@ def _yaw(q):
     return float(np.arctan2(2 * (q.w * q.z + q.x * q.y), 1 - 2 * (q.y * q.y + q.z * q.z)))
 
 
+def ref_orientation(msg):
+    """Orientation quaternion of a reference message: nav_msgs/Odometry, geometry_msgs/PoseStamped, PoseWithCovarianceStamped
+    (what a scan matcher or lidar odometry node usually publishes), or a bare Pose. Returns None if there is none."""
+    for path in (('pose', 'pose', 'orientation'), ('pose', 'orientation'), ('orientation',)):
+        o = msg
+        for name in path:
+            o = getattr(o, name, None)
+            if o is None:
+                break
+        if o is not None and hasattr(o, 'w'):
+            return o
+    return None
+
+
 def read_bag(path, imu_topic, ref_topic):
     import rosbag2_py
-    from nav_msgs.msg import Odometry
     from rclpy.serialization import deserialize_message
+    from rosidl_runtime_py.utilities import get_message
     from sensor_msgs.msg import Imu
     r = rosbag2_py.SequentialReader()
     r.open(rosbag2_py.StorageOptions(uri=path, storage_id=''), rosbag2_py.ConverterOptions('', ''))
+    types = {t.name: t.type for t in r.get_all_topics_and_types()}
+    ref_cls = get_message(types[ref_topic]) if ref_topic in types else None
     imu, ref = [], []
     while r.has_next():
         tp, d, ns = r.read_next()
@@ -29,8 +45,10 @@ def read_bag(path, imu_topic, ref_topic):
             imu.append((t, _yaw(m.orientation), m.angular_velocity.x, m.angular_velocity.y, m.angular_velocity.z,
                         m.linear_acceleration.x, m.linear_acceleration.y, m.linear_acceleration.z))
         elif tp == ref_topic:
-            m = deserialize_message(d, Odometry)
-            ref.append((t, _yaw(m.pose.pose.orientation)))
+            m = deserialize_message(d, ref_cls)
+            q = ref_orientation(m)
+            if q is not None:
+                ref.append((t, _yaw(q)))
     return np.array(imu), np.array(ref)
 
 
@@ -52,7 +70,8 @@ def main(argv=None):
     ap = argparse.ArgumentParser(prog='lidar_imu_check', description=__doc__)
     ap.add_argument('bag')
     ap.add_argument('--imu', default='/imu')
-    ap.add_argument('--ref', default='/ground_truth', help='nav_msgs/Odometry used as the yaw reference')
+    ap.add_argument('--ref', default='/ground_truth', help='yaw reference: Odometry, PoseStamped or PoseWithCovarianceStamped (ground truth, or a lidar odometry / scan matcher pose); '
+                    'with a lidar reference the yaw-offset line is the lidar-IMU yaw mount, and lag and scale hold if the lidar pose is smooth')
     ap.add_argument('--no-orientation', action='store_true', help='the IMU has no orientation: skip the yaw-offset check')
     ap.add_argument('--still', type=float, default=2.0, help='seconds at the start assumed still')
     ap.add_argument('--max-lag', type=float, default=0.02)

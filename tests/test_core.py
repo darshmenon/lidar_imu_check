@@ -106,3 +106,29 @@ def test_unreliable_lag_says_what_motion_is_needed():
     imu = np.column_stack([t, np.zeros(len(t)), np.zeros(len(t)), np.zeros(len(t)), w + 0.001 * np.sin(t), np.zeros(len(t)), np.zeros(len(t)), np.full(len(t), 9.81)])
     _, lines = run(imu, np.stack([t, np.zeros(len(t))], 1))
     assert any('turn at 0.2 rad/s' in m for _, m in lines)
+
+
+def test_ref_orientation_accepts_odometry_posestamped_and_covariance():
+    from types import SimpleNamespace as N
+    from lidar_imu_check.cli import ref_orientation, _yaw
+    q = N(x=0.0, y=0.0, z=np.sin(0.3), w=np.cos(0.3))
+    odom = N(pose=N(pose=N(orientation=q)))      # Odometry / PoseWithCovarianceStamped
+    stamped = N(pose=N(orientation=q))           # PoseStamped
+    bare = N(orientation=q)                      # Pose
+    for m in (odom, stamped, bare):
+        assert abs(_yaw(ref_orientation(m)) - 0.6) < 1e-9
+    assert ref_orientation(N(data=1)) is None
+
+
+def test_lidar_style_reference_without_ground_truth_gives_same_lag():
+    # a lidar odometry yaw is smooth and has a fixed mount offset: lag and scale must still be recovered
+    t = np.arange(0, 40, 0.01)
+    w = 0.6 * np.sin(0.5 * t) + 0.3 * np.sin(1.3 * t)
+    yaw_ref = np.cumsum(w) * 0.01 + 0.7                       # lidar frame, offset 0.7 rad
+    t_ref = t[::10]; yaw_ref = yaw_ref[::10]                  # 10 Hz scan matcher
+    wi = np.interp(t - 0.03, t, w)                            # IMU delayed 30 ms
+    imu = np.column_stack([t, np.zeros_like(t), 0 * t, 0 * t, wi, 0 * t, 0 * t, 9.81 + 0 * t])
+    from lidar_imu_check.cli import run
+    res, _ = run(imu, np.column_stack([t_ref, yaw_ref]), has_orientation=False)
+    assert abs(res['lag']['lag_s'] - 0.03) < 0.01
+    assert abs(res['fit']['scale'] - 1) < 0.05

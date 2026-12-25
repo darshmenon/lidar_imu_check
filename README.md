@@ -8,6 +8,7 @@ python3 -m lidar_imu_check BAG --imu /imu --ref /ground_truth
 
 Prints PASS or WARN per check and exits 0 only if all pass:
 
+- **Reference:** `--ref` takes Odometry, PoseStamped or PoseWithCovarianceStamped, so a lidar odometry or scan matcher pose topic works when there is no ground truth. Then the yaw offset is the lidar-IMU yaw mount, and lag and scale hold if the lidar pose is smooth and fast enough (10 Hz is enough for the synthetic test). Only the message handling is unit-tested; no real bag was run.
 - **Lag:** IMU yaw rate against the reference yaw rate, by cross-correlation (+-0.5 s, sub-sample). Positive lag = the IMU is delayed.
 - **Scale and bias:** least squares `w_imu = scale * w_ref + bias` after removing the lag.
 - **Yaw offset:** circular mean and spread of `yaw_imu - yaw_ref`. A large spread means the offset is not constant.
